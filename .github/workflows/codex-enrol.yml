@@ -1,0 +1,77 @@
+# DRAFT, NOT INSTALLED. This text does nothing unless a person places it in the control
+# project at .github/workflows/codex-enrol.yml. It was written to be reviewed first.
+# FLAGGED: the only workflow that creates a real credential. Stage C only.
+name: codex-enrol
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+# One run at a time across every workflow that can write to the record. Later runs wait their
+# turn (up to 100). A newer run never cancels a running one.
+concurrency:
+  group: trial-controller
+  queue: max
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  G_EVENT: ${{ github.event_name }}
+  G_REF: ${{ github.ref }}
+  G_RUN_ATTEMPT: ${{ github.run_attempt }}
+  G_SHA: ${{ github.sha }}
+  # UNRESOLVED INPUT: APPROVED_CONTROLLER_SHA. The owner sets it once, at install. While it is
+  # missing, or differs from the version that is running, the guard stops every job.
+  G_APPROVED_SHA: ${{ vars.APPROVED_CONTROLLER_SHA }}
+  G_OWNER: ${{ github.repository_owner }}
+  G_ACTOR: ${{ github.actor }}
+  G_TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+  # May the fixed rehearsal software start this run in the owner's place?
+  G_REHEARSABLE: "no"
+
+jobs:
+  enrol:
+    name: make the runner's own Codex sign-in by one-time code
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: builder
+    permissions:
+      contents: write
+    steps:
+      - name: Fetch the controller at this run's exact version, then check the guard
+        id: guard
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0="http.https://github.com/.extraheader"
+          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -c init.defaultBranch=work init -q "$RUNNER_TEMP/ctl"
+          for try in 1 2 3; do
+            if git -C "$RUNNER_TEMP/ctl" fetch -q --depth 1 "https://github.com/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"; then break; fi
+            if [ "$try" = 3 ]; then echo "STOP: the controller could not be fetched"; exit 1; fi
+            sleep 10
+          done
+          git -C "$RUNNER_TEMP/ctl" checkout -q --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/ctl" rev-parse HEAD)" = "$GITHUB_SHA"
+          /usr/bin/python3 -I "$RUNNER_TEMP/ctl/control/checks/controller.py" guard --expect-event workflow_dispatch
+      - name: Sign in by one-time code and encrypt the result (this step is given no GitHub token)
+        env:
+          # UNRESOLVED INPUT: VAULT_KEY (stage C). Missing or shorter than 24 characters: the script stops.
+          VAULT_KEY: ${{ secrets.VAULT_KEY }}
+        run: bash "$RUNNER_TEMP/ctl/control/checks/codex_enrol.sh" "$RUNNER_TEMP/ctl" "$RUNNER_TEMP/enrol"
+      - name: Store the encrypted sign-in
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          C="$RUNNER_TEMP/ctl/control"
+          source "$C/checks/gitio.sh"
+          branch_fetch vault "$RUNNER_TEMP/vault"
+          cp "$RUNNER_TEMP/enrol/blob.gpg" "$RUNNER_TEMP/vault/blob.gpg"
+          branch_push vault "$RUNNER_TEMP/vault" "sign-in enrolled (run $GITHUB_RUN_ID)"
+          echo "STORED. If a halt was set for the sign-in, clear it now: workflow owner-checks, choice clear-halt."
