@@ -1,0 +1,20 @@
+{
+ "at": "2026-12-28T22:12:16Z",
+ "attempt": 2,
+ "job_results": {
+  "admit": "failure",
+  "build": "skipped",
+  "check": "skipped",
+  "keep": "skipped",
+  "preflight": "success",
+  "review": "skipped",
+  "vault_save": "skipped"
+ },
+ "notice_body": "NOT STARTED. A control refused the run before any work began. Nothing was counted and nothing was accepted.\n\nWork A-01. Attempt 2 was asked for. The limit is 2 attempts.\n\nReason:\n- ATTEMPT_NOT_NEXT: that attempt number is not the next unused one",
+ "notice_title": "[trial] run 52396513270 | A-01 attempt 2: NOT_STARTED",
+ "reason": "ATTEMPT_NOT_NEXT",
+ "run_id": "52396513270",
+ "source": "fixture-correct",
+ "started_by": "rehearsal",
+ "work": "A-01"
+}
